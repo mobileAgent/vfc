@@ -76,11 +76,13 @@ namespace :sphinx do
     on roles(:app) do
       index_dir = shared_path.join("db/sphinx/production")
       execute :mkdir, "-p", index_dir, shared_path.join("db/sphinx/binlog/production")
+      # ts:configure must come first: ts:stop (inside ts:restart and
+      # ts:rebuild) refuses to run without this release's config file.
       tasks = if test("[ -n \"$(ls -A #{index_dir})\" ]")
         %w[ts:configure ts:restart]
       else
         # First deploy with shared indexes: stop the old daemon, index, start
-        %w[ts:rebuild]
+        %w[ts:configure ts:rebuild]
       end
       within release_path do
         with rails_env: fetch(:rails_env, "production") do
