@@ -61,4 +61,54 @@ namespace :deploy do
 
   # Restart Passenger after every successful publish
   after :publishing, :restart
+
+  # Regenerate the Sphinx config for the new release and restart searchd
+  after :publishing, "sphinx:deploy"
+end
+
+# Thinking Sphinx writes config/production.sphinx.conf into each release
+# (it is not in git), so every deploy has to regenerate it. The index files
+# themselves live in shared/db/sphinx (see config/thinking_sphinx.yml) and
+# carry over from deploy to deploy.
+namespace :sphinx do
+  desc "Regenerate the Sphinx config and restart searchd; build the index if there is none yet"
+  task :deploy do
+    on roles(:app) do
+      index_dir = shared_path.join("db/sphinx/production")
+      execute :mkdir, "-p", index_dir, shared_path.join("db/sphinx/binlog/production")
+      tasks = if test("[ -n \"$(ls -A #{index_dir})\" ]")
+        %w[ts:configure ts:restart]
+      else
+        # First deploy with shared indexes: stop the old daemon, index, start
+        %w[ts:rebuild]
+      end
+      within release_path do
+        with rails_env: fetch(:rails_env, "production") do
+          tasks.each { |t| execute :rake, t }
+        end
+      end
+    end
+  end
+
+  desc "Reindex in place (searchd keeps serving and rotates in the new index)"
+  task :index do
+    on roles(:app) do
+      within release_path do
+        with rails_env: fetch(:rails_env, "production") do
+          execute :rake, "ts:index"
+        end
+      end
+    end
+  end
+
+  desc "Stop searchd, rebuild the index from scratch, and start it (needed after index definition changes)"
+  task :rebuild do
+    on roles(:app) do
+      within release_path do
+        with rails_env: fetch(:rails_env, "production") do
+          execute :rake, "ts:rebuild"
+        end
+      end
+    end
+  end
 end
