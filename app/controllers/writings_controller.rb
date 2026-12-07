@@ -1,5 +1,7 @@
 class WritingsController < ApplicationController
 
+  WRITINGS_PDF_CACHE_TTL = 1.day
+
   def index
     @writings = Writing.includes(:speaker).sort { |a,b| a.speaker.catalog_name+a.title <=> b.speaker.catalog_name+b.title }
   end
@@ -23,6 +25,13 @@ class WritingsController < ApplicationController
         mime_type = "application/pdf"
         xsendfile = (Rails.env == 'production')
         logger.debug "Sending file #{@writing.filename} using mime_type #{mime_type} and sendfile #{xsendfile}"
+        # The PDFs are public and the same for everyone, so let Cloudflare
+        # (and browsers) keep a copy instead of fetching it from us each
+        # time. No session cookie either: Cloudflare won't cache a response
+        # that sets one. The HTML articles below stay private, since their
+        # layout carries a per-visitor CSRF token.
+        expires_in WRITINGS_PDF_CACHE_TTL, public: true
+        request.session_options[:skip] = true
         send_file file_path, :type => mime_type, :disposition => 'inline', :x_sendfile => xsendfile
       elsif File.file?(file_path)
         @content = IO.read(file_path)
