@@ -27,6 +27,9 @@ class WritingsControllerTest < ActionController::TestCase
     f.close
     get :show, params: { :id => w.id }
     assert_response :success
+    assert_match(/public/, response.headers['Cache-Control'])
+    assert_match(/max-age=86400/, response.headers['Cache-Control'])
+    assert_nil response.headers['Set-Cookie'], "a cookie would stop Cloudflare caching the PDF"
     File.delete("#{WRITINGS_PATH}/#{w.filename}")
   end
 
@@ -38,6 +41,7 @@ class WritingsControllerTest < ActionController::TestCase
     f.close
     get :show, params: { :id => w.id }
     assert_response :success
+    assert_no_match(/public/, response.headers['Cache-Control'].to_s, "article pages must not be cached for everyone")
     File.delete("#{WRITINGS_PATH}/#{w.filename}")
   end
 
