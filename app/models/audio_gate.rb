@@ -29,10 +29,15 @@ module AudioGate
   # Generous, since phone clocks drift and downloads can sit in a queue.
   APP_SIGNATURE_WINDOW = 24.hours
   SIGNED_APP_DAILY_LIMIT = (ENV['VFC_SIGNED_APP_DAILY_LIMIT'] || 3000).to_i
-  # Distinct messages one IP may fetch through page links in a day. Real
-  # listeners stay under 60; a "download every link" browser extension
-  # pulled 376 from one speaker's pages in an hour.
-  PAGE_DAILY_LIMIT_PER_IP = (ENV['VFC_PAGE_DAILY_LIMIT_PER_IP'] || 150).to_i
+  # Distinct messages one visitor (IP, or IPv6 /64) may fetch through page
+  # links in a day. Real listeners stay under 60; a "download every link"
+  # browser extension pulled 376 from one speaker's pages in an hour, and
+  # archivers take 100-150 a day.
+  PAGE_DAILY_LIMIT_PER_IP = (ENV['VFC_PAGE_DAILY_LIMIT_PER_IP'] || 100).to_i
+  # Distinct messages one network (IPv4 /24, IPv6 /48) may fetch in a day,
+  # so a downloader spreading over many addresses in one hosting or VPN
+  # block (19 addresses in one /24 took 5.9 GB on 2026-12-09) still stops.
+  PAGE_DAILY_LIMIT_PER_NETWORK = (ENV['VFC_PAGE_DAILY_LIMIT_PER_NETWORK'] || 200).to_i
   # Zip downloads ("download this page"): count and files per IP per day.
   ZIP_DAILY_LIMIT_PER_IP = (ENV['VFC_ZIP_DAILY_LIMIT_PER_IP'] || 5).to_i
   ZIP_FILES_DAILY_LIMIT_PER_IP = (ENV['VFC_ZIP_FILES_DAILY_LIMIT_PER_IP'] || 200).to_i
@@ -92,14 +97,25 @@ module AudioGate
 
   # Counts a page-link fetch of message `id`. Repeat requests for the same
   # message (Range requests while playing, seeking, a second download) are
-  # free; false once this IP has fetched its daily share of messages.
+  # free; false once this visitor, or its network, has fetched its daily
+  # share of messages. A message counts once per network however many of
+  # its addresses fetch it.
   def page_allowance?(ip, id, today = Date.today)
     seen = "page:#{today}:#{visitor(ip)}:#{id}"
     count = "page:#{today}:#{visitor(ip)}"
+    net_seen = "page_net:#{today}:#{network(ip)}:#{id}"
+    net_count = "page_net:#{today}:#{network(ip)}"
     return true if counters.exist?(seen)
     return false if (counters.read(count) || 0) >= PAGE_DAILY_LIMIT_PER_IP
+    new_to_network = !counters.exist?(net_seen)
+    return false if new_to_network &&
+      (counters.read(net_count) || 0) >= PAGE_DAILY_LIMIT_PER_NETWORK
     counters.write(seen, true, expires_in: 2.days)
     bump(count)
+    if new_to_network
+      counters.write(net_seen, true, expires_in: 2.days)
+      bump(net_count)
+    end
     true
   end
 

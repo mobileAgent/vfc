@@ -107,6 +107,33 @@ class AudioGateTest < ActiveSupport::TestCase
     assert AudioGate.page_allowance?("10.5.5.6", 99999), "other IPs unaffected"
   end
 
+  def test_page_allowance_limits_a_network_spread_over_many_addresses
+    limit = AudioGate::PAGE_DAILY_LIMIT_PER_NETWORK
+    limit.times do |id|
+      assert AudioGate.page_allowance?("10.6.6.#{id % 50}", id)
+    end
+    assert !AudioGate.page_allowance?("10.6.6.200", 99999), "new message over the network limit"
+    assert AudioGate.page_allowance?("10.6.6.200", 0), "a message the network already has is free"
+    assert AudioGate.page_allowance?("10.6.6.0", 0), "repeat fetch is free"
+    assert AudioGate.page_allowance?("10.6.7.1", 99999), "the next /24 is unaffected"
+  end
+
+  def test_page_allowance_limits_an_ipv6_48
+    AudioGate::PAGE_DAILY_LIMIT_PER_NETWORK.times do |id|
+      assert AudioGate.page_allowance?("2001:db8:7:#{id.to_s(16)}::1", id)
+    end
+    assert !AudioGate.page_allowance?("2001:db8:7:ffff::1", 99999), "same /48"
+    assert AudioGate.page_allowance?("2001:db8:8::1", 99999), "another /48"
+  end
+
+  def test_page_allowance_refused_message_does_not_count
+    AudioGate::PAGE_DAILY_LIMIT_PER_NETWORK.times do |id|
+      AudioGate.page_allowance?("10.8.8.#{id % 50}", id)
+    end
+    assert !AudioGate.page_allowance?("10.8.8.1", 99999)
+    assert !AudioGate.page_allowance?("10.8.8.2", 99999), "still refused from another address"
+  end
+
   def test_zip_allowance_limits_zips_and_files
     AudioGate::ZIP_DAILY_LIMIT_PER_IP.times { assert AudioGate.zip_allowance?("10.4.4.4", 1) }
     assert !AudioGate.zip_allowance?("10.4.4.4", 1), "too many zips"
