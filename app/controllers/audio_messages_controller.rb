@@ -11,7 +11,7 @@ class AudioMessagesController < ApplicationController
       if AudioGate.app_request?(request.user_agent) || app_signature.present?
         # The app would save a redirect's HTML as the mp3, so fail outright.
         head :too_many_requests
-      elsif @audio_gate_reason == 'page_daily_limit'
+      elsif %w(page_daily_limit message_request_limit).include?(@audio_gate_reason)
         # A fresh page wouldn't help, so say why instead of redirecting.
         render plain: t("audio.daily_limit",
                         default: "Daily download limit reached. Please try again tomorrow."),
@@ -114,6 +114,9 @@ class AudioMessagesController < ApplicationController
     end
     problem = AudioGate.token_problem(params[:t], current_resource.id, request.remote_ip)
     return deny_audio(problem) if problem
+    unless AudioGate.message_request_allowance?(request.remote_ip, current_resource.id)
+      return deny_audio('message_request_limit')
+    end
     return true if AudioGate.page_allowance?(request.remote_ip, current_resource.id)
     deny_audio('page_daily_limit')
   end

@@ -38,6 +38,11 @@ module AudioGate
   # so a downloader spreading over many addresses in one hosting or VPN
   # block (19 addresses in one /24 took 5.9 GB on 2026-12-09) still stops.
   PAGE_DAILY_LIMIT_PER_NETWORK = (ENV['VFC_PAGE_DAILY_LIMIT_PER_NETWORK'] || 200).to_i
+  # Requests one visitor may make for the same message in a day. Playing
+  # and seeking take a handful (the most any real listener made on
+  # 2026-12-10 was 65), but an iPhone's player stuck in a retry loop made
+  # 10,631 requests for one 6.5 MB file in 37 minutes, 7.8 GB in all.
+  PAGE_DAILY_REQUESTS_PER_MESSAGE = (ENV['VFC_PAGE_DAILY_REQUESTS_PER_MESSAGE'] || 200).to_i
   # Zip downloads ("download this page"): count and files per IP per day.
   ZIP_DAILY_LIMIT_PER_IP = (ENV['VFC_ZIP_DAILY_LIMIT_PER_IP'] || 5).to_i
   ZIP_FILES_DAILY_LIMIT_PER_IP = (ENV['VFC_ZIP_FILES_DAILY_LIMIT_PER_IP'] || 200).to_i
@@ -117,6 +122,13 @@ module AudioGate
       bump(net_count)
     end
     true
+  end
+
+  # Counts one request for message `id`; false once this visitor has made
+  # its daily share of requests for it, so a player stuck re-requesting
+  # one file stops instead of downloading it over and over.
+  def message_request_allowance?(ip, id, today = Date.today)
+    bump("page_req:#{today}:#{visitor(ip)}:#{id}") <= PAGE_DAILY_REQUESTS_PER_MESSAGE
   end
 
   # Counts a zip of `files` messages; false once this IP has used up its
