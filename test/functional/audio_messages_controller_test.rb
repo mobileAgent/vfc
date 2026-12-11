@@ -99,6 +99,17 @@ class AudioMessagesControllerTest < ActionController::TestCase
     remove_audio_file
   end
 
+  test "a player re-requesting one message past the cap is told the limit" do
+    a = with_audio_file
+    AudioGate.stubs(:message_request_allowance?).returns(false)
+    AudioGate.expects(:page_allowance?).never
+    @request.env['HTTP_RANGE'] = 'bytes=0-3'
+    get :show, params: { :id => a.id, :t => AudioGate.token(a.id, '0.0.0.0') }
+    assert_response :too_many_requests
+    assert_match(/limit/, response.body)
+    remove_audio_file
+  end
+
   test "page link over the per-IP daily limit says so instead of redirecting" do
     a = with_audio_file
     AudioGate.stubs(:page_allowance?).returns(false)

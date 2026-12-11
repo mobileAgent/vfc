@@ -134,6 +134,23 @@ class AudioGateTest < ActiveSupport::TestCase
     assert !AudioGate.page_allowance?("10.8.8.2", 99999), "still refused from another address"
   end
 
+  def test_message_request_allowance_caps_requests_for_one_message
+    AudioGate::PAGE_DAILY_REQUESTS_PER_MESSAGE.times do
+      assert AudioGate.message_request_allowance?("10.9.9.9", 42)
+    end
+    assert !AudioGate.message_request_allowance?("10.9.9.9", 42), "over the cap for this message"
+    assert AudioGate.message_request_allowance?("10.9.9.9", 43), "another message is unaffected"
+    assert AudioGate.message_request_allowance?("10.9.9.8", 42), "another visitor is unaffected"
+    assert AudioGate.message_request_allowance?("10.9.9.9", 42, Date.today + 1), "resets the next day"
+  end
+
+  def test_message_request_allowance_counts_an_ipv6_64_as_one_visitor
+    AudioGate::PAGE_DAILY_REQUESTS_PER_MESSAGE.times do |n|
+      assert AudioGate.message_request_allowance?("2001:db8:9:9::#{(n + 1).to_s(16)}", 42)
+    end
+    assert !AudioGate.message_request_allowance?("2001:db8:9:9:ffff::1", 42)
+  end
+
   def test_zip_allowance_limits_zips_and_files
     AudioGate::ZIP_DAILY_LIMIT_PER_IP.times { assert AudioGate.zip_allowance?("10.4.4.4", 1) }
     assert !AudioGate.zip_allowance?("10.4.4.4", 1), "too many zips"
